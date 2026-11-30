@@ -89,21 +89,16 @@ async function getQuotationByToken(req, res) {
   res.json({
     supplier_name: supplier.name,
     expires_at: supplier.token_expires_at,
-    products: products.rows.map((p) => {
-      const mult = computeMultiplier(p.price_unit, p.purchase_unit, p.box_qty, p.box_unit_weight);
-      const storedPrice = priceMap[p.product_id]?.unit_price ?? null;
-      return {
-        product_id: p.product_id,
-        name: p.name,
-        purchase_unit: p.purchase_unit,
-        multiplier: mult,
-        total_qty: Number(p.total_qty),
-        // Converte preço armazenado (R$/price_unit) para R$/purchase_unit para exibição
-        current_price: storedPrice != null ? storedPrice * mult : null,
-        current_notes: priceMap[p.product_id]?.notes ?? null,
-        current_alt_brand: priceMap[p.product_id]?.alt_brand ?? null,
-      };
-    }),
+    products: products.rows.map((p) => ({
+      product_id: p.product_id,
+      name: p.name,
+      purchase_unit: p.purchase_unit,
+      price_unit: p.price_unit || null,
+      total_qty: Number(p.total_qty),
+      current_price: priceMap[p.product_id]?.unit_price ?? null,
+      current_notes: priceMap[p.product_id]?.notes ?? null,
+      current_alt_brand: priceMap[p.product_id]?.alt_brand ?? null,
+    })),
   });
 }
 
@@ -131,29 +126,13 @@ async function saveQuotationByToken(req, res) {
 
   const supplierId = supplier.id;
 
-  // Busca multipliers dos produtos para converter R$/purchase_unit → R$/price_unit no armazenamento
-  const productIds = prices.map((p) => p.product_id).filter(Boolean);
-  let multMap = {};
-  if (productIds.length > 0) {
-    const pRows = await pool.query(
-      `SELECT id, price_unit, purchase_unit, box_qty, box_unit_weight FROM products WHERE id = ANY($1::int[])`,
-      [productIds]
-    );
-    for (const row of pRows.rows) {
-      multMap[row.id] = computeMultiplier(row.price_unit, row.purchase_unit, row.box_qty, row.box_unit_weight);
-    }
-  }
-
   for (const { product_id, unit_price, unavailable, notes, alt_brand } of prices) {
-    const mult = multMap[product_id] || 1;
-    // Fornecedor informa R$/purchase_unit; armazenamos R$/price_unit
-    const enteredPrice = unavailable ? 0 : Number(unit_price) || 0;
-    const storedPrice = enteredPrice > 0 ? enteredPrice / mult : 0;
+    const price = unavailable ? 0 : Number(unit_price) || 0;
     await pool.query(
       `INSERT INTO quotation_prices (supplier_id, product_id, unit_price, notes, alt_brand)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (supplier_id, product_id) DO UPDATE SET unit_price = $3, notes = $4, alt_brand = $5`,
-      [supplierId, product_id, storedPrice, notes || null, alt_brand || null]
+      [supplierId, product_id, price, notes || null, alt_brand || null]
     );
   }
 
