@@ -1426,7 +1426,15 @@ export default function Quotation() {
       unit_price: Number(unit_price) || 0,
     }));
     await request(`/quotations/${selectedId}/suppliers/${supplierId}/prices`, { method: 'PUT', token, body: { prices } });
-    await loadQuotation(selectedId);
+    // Atualiza data.prices sem resetar localPrices (evita sobrescrever edições em andamento)
+    setData((prev) => {
+      if (!prev) return prev;
+      const kept = prev.prices.filter((px) => px.supplier_id !== supplierId);
+      prices.forEach(({ product_id, unit_price }) => {
+        kept.push({ supplier_id: supplierId, product_id, unit_price });
+      });
+      return { ...prev, prices: kept };
+    });
   }
 
   async function handleCloseQuotation() {
