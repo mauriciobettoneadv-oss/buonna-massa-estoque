@@ -234,43 +234,24 @@ async function startServer() {
     console.error('[startup] Erro ao verificar colunas de supplier token:', e.message);
   }
 
-  // One-time correction: preços de Mega G e Kidelicia na cotação 28 foram divididos
-  // incorretamente pelo multiplicador de embalagem entre 23/11 e 30/11/2026.
+  // Apaga preços incorretos de Mega G e Kidelicia na cotação 28 para que preencham novamente
   try {
     await pool.query(`CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())`);
-    const migName = 'fix_q28_supplier_prices_multiplier_2026_11_30';
+    const migName = 'clear_q28_megag_kidelicia_prices_2026_11_30';
     const already = await pool.query(`SELECT 1 FROM applied_migrations WHERE name = $1`, [migName]);
     if (already.rows.length === 0) {
       const result = await pool.query(`
-        WITH mult AS (
-          SELECT p.id AS product_id,
-            CASE
-              WHEN p.price_unit IS NULL OR LOWER(p.price_unit) = LOWER(COALESCE(p.purchase_unit, '')) THEN 1
-              WHEN LOWER(p.price_unit) = 'kilo' AND LOWER(p.purchase_unit) IN ('caixa', 'fardo')
-                THEN COALESCE(NULLIF(p.box_qty::numeric, 0), 1) * COALESCE(NULLIF(p.box_unit_weight::numeric, 0), 1)
-              WHEN LOWER(p.price_unit) = 'kilo'
-                THEN COALESCE(NULLIF(p.box_unit_weight::numeric, 0), 1)
-              WHEN LOWER(p.purchase_unit) IN ('caixa', 'fardo')
-                THEN COALESCE(NULLIF(p.box_qty::numeric, 0), 1)
-              ELSE 1
-            END AS mult_factor
-          FROM products p
+        DELETE FROM quotation_prices
+        WHERE supplier_id IN (
+          SELECT id FROM quotation_suppliers
+          WHERE quotation_id = 28 AND name IN ('Mega G', 'Kidelicia')
         )
-        UPDATE quotation_prices qp
-        SET unit_price = qp.unit_price * m.mult_factor
-        FROM mult m
-        JOIN quotation_suppliers qs ON qs.id = qp.supplier_id
-        WHERE qp.product_id = m.product_id
-          AND qs.quotation_id = 28
-          AND qs.name IN ('Mega G', 'Kidelicia')
-          AND m.mult_factor > 1
-          AND qp.unit_price > 0
       `);
       await pool.query(`INSERT INTO applied_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, [migName]);
-      console.log(`[migration] ${migName}: ${result.rowCount} preços corrigidos.`);
+      console.log(`[migration] ${migName}: ${result.rowCount} preços apagados.`);
     }
   } catch (e) {
-    console.error('[migration] Erro ao corrigir preços:', e.message);
+    console.error('[migration] Erro ao apagar preços:', e.message);
   }
 
   const PORT = process.env.PORT || 3001;
