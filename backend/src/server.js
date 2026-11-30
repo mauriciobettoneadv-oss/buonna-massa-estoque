@@ -74,6 +74,41 @@ app.use('/api/users', userRoutes);
 app.use('/api/suppliers', supplierRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/conferencia-pedido', conferenciaPedidoRoutes);
+
+// Endpoint temporário: corrige preços de Mega G e Kidelicia na cotação 28
+app.post('/api/admin/fix-q28-prices', authenticate, requireRole('dono'), async (req, res) => {
+  const pool = require('./db/pool');
+  await pool.query(`CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())`);
+  const migName = 'fix_q28_supplier_prices_multiplier_2026_11_30';
+  await pool.query(`DELETE FROM applied_migrations WHERE name = $1`, [migName]);
+  const result = await pool.query(`
+    WITH mult AS (
+      SELECT p.id AS product_id,
+        CASE
+          WHEN p.price_unit IS NULL OR LOWER(p.price_unit) = LOWER(COALESCE(p.purchase_unit, '')) THEN 1
+          WHEN LOWER(p.price_unit) = 'kilo' AND LOWER(p.purchase_unit) IN ('caixa', 'fardo')
+            THEN COALESCE(NULLIF(p.box_qty::numeric, 0), 1) * COALESCE(NULLIF(p.box_unit_weight::numeric, 0), 1)
+          WHEN LOWER(p.price_unit) = 'kilo'
+            THEN COALESCE(NULLIF(p.box_unit_weight::numeric, 0), 1)
+          WHEN LOWER(p.purchase_unit) IN ('caixa', 'fardo')
+            THEN COALESCE(NULLIF(p.box_qty::numeric, 0), 1)
+          ELSE 1
+        END AS mult_factor
+      FROM products p
+    )
+    UPDATE quotation_prices qp
+    SET unit_price = qp.unit_price * m.mult_factor
+    FROM mult m
+    JOIN quotation_suppliers qs ON qs.id = qp.supplier_id
+    WHERE qp.product_id = m.product_id
+      AND qs.quotation_id = 28
+      AND qs.name IN ('Mega G', 'Kidelicia')
+      AND m.mult_factor > 1
+      AND qp.unit_price > 0
+  `);
+  await pool.query(`INSERT INTO applied_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, [migName]);
+  res.json({ ok: true, updated: result.rowCount });
+});
 app.use('/api/conferencia-entrega', conferenciaEntregaRoutes);
 app.get('/api/export', authenticate, requireRole('dono'), asyncHandler(exportData));
 
