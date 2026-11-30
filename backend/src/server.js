@@ -75,12 +75,34 @@ app.use('/api/suppliers', supplierRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/conferencia-pedido', conferenciaPedidoRoutes);
 
-// Endpoint temporário: corrige preços de Mega G e Kidelicia na cotação 28
+// Endpoint temporário: diagnóstico + correção de preços de Mega G e Kidelicia na cotação 28
+app.get('/api/admin/fix-q28-diag', authenticate, requireRole('dono'), async (req, res) => {
+  const pool = require('./db/pool');
+  const diag = await pool.query(`
+    SELECT qs.name AS supplier, p.name AS product,
+           p.price_unit, p.purchase_unit, p.box_qty, p.box_unit_weight,
+           qp.unit_price,
+           CASE
+             WHEN p.price_unit IS NULL OR LOWER(p.price_unit) = LOWER(COALESCE(p.purchase_unit,'')) THEN 1
+             WHEN LOWER(p.price_unit)='kilo' AND LOWER(p.purchase_unit) IN ('caixa','fardo')
+               THEN COALESCE(NULLIF(p.box_qty::numeric,0),1)*COALESCE(NULLIF(p.box_unit_weight::numeric,0),1)
+             WHEN LOWER(p.price_unit)='kilo'
+               THEN COALESCE(NULLIF(p.box_unit_weight::numeric,0),1)
+             WHEN LOWER(p.purchase_unit) IN ('caixa','fardo')
+               THEN COALESCE(NULLIF(p.box_qty::numeric,0),1)
+             ELSE 1
+           END AS mult_factor
+    FROM quotation_prices qp
+    JOIN quotation_suppliers qs ON qs.id = qp.supplier_id
+    JOIN products p ON p.id = qp.product_id
+    WHERE qs.quotation_id = 28 AND qs.name IN ('Mega G','Kidelicia') AND qp.unit_price > 0
+    ORDER BY qs.name, p.name
+  `);
+  res.json(diag.rows);
+});
+
 app.post('/api/admin/fix-q28-prices', authenticate, requireRole('dono'), async (req, res) => {
   const pool = require('./db/pool');
-  await pool.query(`CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())`);
-  const migName = 'fix_q28_supplier_prices_multiplier_2026_11_30';
-  await pool.query(`DELETE FROM applied_migrations WHERE name = $1`, [migName]);
   const result = await pool.query(`
     WITH mult AS (
       SELECT p.id AS product_id,
@@ -106,7 +128,6 @@ app.post('/api/admin/fix-q28-prices', authenticate, requireRole('dono'), async (
       AND m.mult_factor > 1
       AND qp.unit_price > 0
   `);
-  await pool.query(`INSERT INTO applied_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, [migName]);
   res.json({ ok: true, updated: result.rowCount });
 });
 app.use('/api/conferencia-entrega', conferenciaEntregaRoutes);
