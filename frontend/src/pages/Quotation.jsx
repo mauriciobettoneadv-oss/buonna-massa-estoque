@@ -1614,6 +1614,20 @@ export default function Quotation() {
                   {closingId ? 'Fechando...' : 'Fechar Cotação'}
                 </button>
               )}
+              {isOwner && selectedId === 28 && (
+                <button
+                  onClick={async () => {
+                    if (!window.confirm('Corrigir preços de Mega G e Kidelicia na cotação 28?')) return;
+                    try {
+                      const r = await request('/admin/fix-q28-prices', { method: 'POST', token });
+                      alert(`Corrigido! ${r.updated} preço(s) atualizado(s). Recarregue a página.`);
+                    } catch (e) { alert('Erro: ' + e.message); }
+                  }}
+                  className="border border-orange-500 text-orange-600 rounded-lg px-4 py-2 text-sm font-medium hover:bg-orange-50"
+                >
+                  🔧 Fix Preços Q28
+                </button>
+              )}
               <button onClick={generateQuotationRequest} className="border border-brand-red text-brand-red rounded-lg px-4 py-2 text-sm font-medium hover:bg-brand-red hover:text-white">
                 Pedido de Cotação
               </button>
