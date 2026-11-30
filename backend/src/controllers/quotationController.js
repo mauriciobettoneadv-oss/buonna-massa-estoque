@@ -356,7 +356,12 @@ async function mergeQuotations(req, res) {
     return res.status(400).json({ error: 'Não é possível mesclar cotações fechadas.' });
   }
 
-  // Move stock counts
+  // Move stock counts (skip duplicates already in target)
+  await pool.query(
+    `DELETE FROM quotation_counts WHERE quotation_id = $1
+     AND stock_count_id IN (SELECT stock_count_id FROM quotation_counts WHERE quotation_id = $2)`,
+    [source_id, target_id]
+  );
   await pool.query(`UPDATE quotation_counts SET quotation_id = $1 WHERE quotation_id = $2`, [target_id, source_id]);
 
   // Merge suppliers + prices
