@@ -206,7 +206,7 @@ function OrdersView({ quotationId, token, onBack }) {
 
   function effQty(unitName, item) {
     const k = ovrKey(unitName, item.product_id);
-    return qtyOverrides[k] !== undefined ? Number(qtyOverrides[k]) : item.qty_to_buy;
+    return qtyOverrides[k] !== undefined ? qtyOverrides[k] : item.qty_to_buy;
   }
 
   function effUnitPrice(unitName, item) {
@@ -225,10 +225,7 @@ function OrdersView({ quotationId, token, onBack }) {
 
   function setQtyOverride(unitName, productId, val) {
     const k = ovrKey(unitName, productId);
-    setQtyOverrides((prev) => {
-      if (val === '' || val === undefined) { const n = { ...prev }; delete n[k]; return n; }
-      return { ...prev, [k]: Number(val) };
-    });
+    setQtyOverrides((prev) => ({ ...prev, [k]: val === '' ? '' : Number(val) }));
   }
 
   function handleConsolidate(targetUnitName, item) {
