@@ -175,8 +175,8 @@ function OrdersView({ quotationId, token, onBack }) {
   const [qtyOverrides, setQtyOverrides] = useState(() => loadSaved('qtyOverrides', {}));
   const [supplierOverrides, setSupplierOverrides] = useState(() => loadSaved('supplierOverrides', {}));
   const [openPicker, setOpenPicker] = useState(null);
-  const [useAltBrand, setUseAltBrand] = useState({});
-  const [consolidatedIn, setConsolidatedIn] = useState({});
+  const [useAltBrand, setUseAltBrand] = useState(() => loadSaved('useAltBrand', {}));
+  const [consolidatedIn, setConsolidatedIn] = useState(() => loadSaved('consolidatedIn', {}));
   // crossCityItems: { [productId]: { qty, fromUnit, toUnit, supplierName, unitPrice, hadToItem } }
   // Note: no 'item' object stored — looked up from orders at render time
   const [crossCityItems, setCrossCity] = useState(() => loadSaved('crossCityItems', {}));
@@ -189,9 +189,9 @@ function OrdersView({ quotationId, token, onBack }) {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      localStorage.setItem(storageKey, JSON.stringify({ ...saved, qtyOverrides, supplierOverrides, crossCityItems }));
+      localStorage.setItem(storageKey, JSON.stringify({ ...saved, qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn }));
     } catch {}
-  }, [qtyOverrides, supplierOverrides, crossCityItems]);
+  }, [qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn]);
 
   if (!data) return <p className="text-gray-500 p-4">Carregando pedidos...</p>;
 
@@ -229,13 +229,22 @@ function OrdersView({ quotationId, token, onBack }) {
   }
 
   function handleConsolidate(targetUnitName, item) {
-    const totalQty = orders.reduce((sum, o) => sum + effQty(o.unit_name, item), 0);
+    const totalQty = orders.reduce((sum, o) => sum + Number(effQty(o.unit_name, item) || 0), 0);
+    const supplierName = effSupplierName(targetUnitName, item);
+    const unitPrice = effUnitPrice(targetUnitName, item);
     for (const o of orders) {
       const k = ovrKey(o.unit_name, item.product_id);
       if (o.unit_name === targetUnitName) {
         setQtyOverrides((prev) => ({ ...prev, [k]: totalQty }));
       } else {
+        const fromQty = Number(effQty(o.unit_name, item) || 0);
         setQtyOverrides((prev) => ({ ...prev, [k]: 0 }));
+        if (fromQty > 0) {
+          setCrossCity((prev) => ({
+            ...prev,
+            [item.product_id]: { qty: fromQty, fromUnit: o.unit_name, toUnit: targetUnitName, supplierName, unitPrice, hadToItem: true },
+          }));
+        }
       }
     }
     setConsolidatedIn((prev) => ({ ...prev, [item.product_id]: targetUnitName }));
@@ -247,6 +256,7 @@ function OrdersView({ quotationId, token, onBack }) {
       setQtyOverrides((prev) => { const n = { ...prev }; delete n[k]; return n; });
     }
     setConsolidatedIn((prev) => { const n = { ...prev }; delete n[item.product_id]; return n; });
+    setCrossCity((prev) => { const n = { ...prev }; delete n[item.product_id]; return n; });
   }
 
   function handleAcceptCrossCity(item, fromUnit, suggestion) {
