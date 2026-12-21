@@ -343,7 +343,7 @@ function OrdersView({ quotationId, token, onBack }) {
         const price = effUnitPrice(unitName, item);
         const total = qty * price * (item.multiplier || 1);
         grandTotal += total;
-        const altBrandNote = useAltBrand[item.product_id] ? effAltBrand(unitName, item) : null;
+        const altBrandNote = useAltBrand[item.product_id] === 'accepted' ? effAltBrand(unitName, item) : null;
         text += `• ${qty} ${item.purchase_unit}`;
         if (price > 0) {
           if (item.price_unit && item.price_unit.toLowerCase() !== (item.purchase_unit || '').toLowerCase()) {
@@ -472,22 +472,48 @@ function OrdersView({ quotationId, token, onBack }) {
   function renderAltBrandBadge(unitName, item) {
     const alt = effAltBrand(unitName, item);
     if (!alt) return null;
-    const on = !!useAltBrand[item.product_id];
+    const decision = useAltBrand[item.product_id]; // 'accepted' | 'rejected' | undefined
+    const setDecision = (val) => setUseAltBrand((p) => ({ ...p, [item.product_id]: val }));
+
     return (
-      <div className="mt-1 flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-medium">
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
           ⚠ Outra marca: {alt}
         </span>
-        <button
-          onClick={(e) => { e.stopPropagation(); setUseAltBrand((p) => ({ ...p, [item.product_id]: !p[item.product_id] })); }}
-          className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
-            on
-              ? 'border-red-500 bg-red-600 text-white font-semibold'
-              : 'border-gray-300 text-gray-500 hover:border-gray-500'
-          }`}
-        >
-          {on ? '✓ Testando marca alternativa' : 'Testar marca alternativa'}
-        </button>
+        {!decision && (
+          <>
+            <button
+              onClick={(e) => { e.stopPropagation(); setDecision('accepted'); }}
+              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-green-500 text-green-700 hover:bg-green-50 font-medium"
+            >
+              ✓ Aceitar
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); setDecision('rejected'); }}
+              className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-red-400 text-red-600 hover:bg-red-50 font-medium"
+            >
+              ✗ Rejeitar
+            </button>
+          </>
+        )}
+        {decision === 'accepted' && (
+          <span
+            onClick={(e) => { e.stopPropagation(); setDecision(undefined); }}
+            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-green-600 text-white font-semibold cursor-pointer"
+            title="Clique para desfazer"
+          >
+            ✓ Aceito
+          </span>
+        )}
+        {decision === 'rejected' && (
+          <span
+            onClick={(e) => { e.stopPropagation(); setDecision(undefined); }}
+            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-red-600 text-white font-semibold cursor-pointer"
+            title="Clique para desfazer"
+          >
+            ✗ Rejeitado
+          </span>
+        )}
       </div>
     );
   }
