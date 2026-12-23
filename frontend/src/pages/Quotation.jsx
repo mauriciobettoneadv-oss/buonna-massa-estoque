@@ -804,23 +804,23 @@ function ComparisonTab({ data }) {
   const unitNames = data.counts.map((c) => c.unit_name);
 
   return (
-    <div className="bg-white rounded-b-lg shadow overflow-x-auto">
+    <div className="bg-white rounded-b-lg shadow">
       <div className="px-4 py-2 border-b text-sm text-gray-500">
         Comparativo de preços entre fornecedores — azul = melhor preço, vermelho = pior.
       </div>
-      <table className="text-xs w-full border-collapse" style={{ minWidth: '100%' }}>
+      <table className="text-xs w-full border-collapse">
         <thead>
           <tr className="bg-gray-50">
-            <th className="text-left px-3 py-2 border-b border-r font-medium text-gray-600 sticky left-0 bg-gray-50 z-10 min-w-[130px] max-w-[180px]">
+            <th className="text-left px-2 py-2 border-b border-r font-medium text-gray-600 sticky left-0 bg-gray-50 z-10 min-w-[110px] max-w-[150px]">
               Produto
             </th>
             {unitNames.map((u) => (
-              <th key={u} className="px-1 py-2 border-b border-r font-medium text-gray-500 whitespace-nowrap w-14 text-center">
+              <th key={u} className="px-1 py-2 border-b border-r font-medium text-gray-500 whitespace-nowrap w-10 text-center">
                 {u.split(' ')[0]}
               </th>
             ))}
             {suppliers.map((s) => (
-              <th key={s.id} className="px-2 py-2 border-b border-r font-medium text-gray-600 whitespace-nowrap text-center">
+              <th key={s.id} className="px-1 py-2 border-b border-r font-medium text-gray-600 whitespace-nowrap text-center">
                 {s.name}
               </th>
             ))}
@@ -841,7 +841,7 @@ function ComparisonTab({ data }) {
 
             return (
               <tr key={p.product_id} className="border-b hover:bg-gray-50/50">
-                <td className="px-3 py-1.5 border-r sticky left-0 bg-white z-10 font-medium text-gray-700">
+                <td className="px-2 py-1 border-r sticky left-0 bg-white z-10 font-medium text-gray-700">
                   {p.name}
                   {unitLabel && (
                     <span className="ml-1 text-gray-400 font-normal">/{unitLabel}</span>
@@ -851,7 +851,7 @@ function ComparisonTab({ data }) {
                   const unit = data.counts.find((c) => c.unit_name === uName);
                   const qty = unit ? (p.qtys[unit.unit_id] || 0) : 0;
                   return (
-                    <td key={uName} className="px-1 py-1.5 border-r text-center text-gray-500 w-14">
+                    <td key={uName} className="px-1 py-1 border-r text-center text-gray-500 w-10">
                       {qty > 0 ? qty : <span className="text-gray-300">—</span>}
                     </td>
                   );
@@ -870,7 +870,7 @@ function ComparisonTab({ data }) {
                   )?.alt_brand;
 
                   return (
-                    <td key={s.id} className="px-2 py-1.5 border-r text-center font-medium"
+                    <td key={s.id} className="px-1 py-1 border-r text-center font-medium"
                       style={bg ? { backgroundColor: bg, color: text } : {}}>
                       {displayPrice !== null ? (
                         <span title={altBrand ? `⚠ Outra marca: ${altBrand}` : undefined}>
@@ -1740,10 +1740,6 @@ export default function Quotation() {
                   {s.name}
                 </button>
               ))}
-              <button onClick={() => setActiveTab('best')}
-                className={`px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 ${activeTab === 'best' ? 'bg-white border-green-600 text-green-700' : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'}`}>
-                ⭐ Melhor Preço
-              </button>
               <button onClick={() => setActiveTab('comparison')}
                 className={`px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 ${activeTab === 'comparison' ? 'bg-white border-blue-600 text-blue-700' : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'}`}>
                 📊 Comparativo
@@ -1773,9 +1769,11 @@ export default function Quotation() {
             );
           })()}
 
-          {activeTab === 'best' && <BestPriceTab data={data} />}
-
-          {activeTab === 'comparison' && <ComparisonTab data={data} />}
+          {activeTab === 'comparison' && (
+            <div style={{ width: '100vw', position: 'relative', left: '50%', transform: 'translateX(-50%)' }}>
+              <ComparisonTab data={data} />
+            </div>
+          )}
 
           {data.suppliers.length === 0 && (
             <div className="bg-white rounded-lg shadow p-6 text-center text-gray-400 text-sm">
