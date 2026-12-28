@@ -180,6 +180,10 @@ function OrdersView({ quotationId, token, onBack }) {
   // crossCityItems: { [productId]: { qty, fromUnit, toUnit, supplierName, unitPrice, hadToItem } }
   // Note: no 'item' object stored — looked up from orders at render time
   const [crossCityItems, setCrossCity] = useState(() => loadSaved('crossCityItems', {}));
+  // extraItems: { [key]: { supplierName, unitName, productId, name, purchaseUnit, priceUnit, unitPrice, multiplier, qty } }
+  const [extraItems, setExtraItems] = useState(() => loadSaved('extraItems', {}));
+  const [addingItem, setAddingItem] = useState(null); // { supplierName, unitName }
+  const [addForm, setAddForm] = useState({ productId: '', qty: '' });
 
   useEffect(() => {
     request(`/quotations/${quotationId}/orders`, { token }).then(setData);
@@ -189,9 +193,9 @@ function OrdersView({ quotationId, token, onBack }) {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      localStorage.setItem(storageKey, JSON.stringify({ ...saved, qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn }));
+      localStorage.setItem(storageKey, JSON.stringify({ ...saved, qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn, extraItems }));
     } catch {}
-  }, [qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn]);
+  }, [qtyOverrides, supplierOverrides, crossCityItems, useAltBrand, consolidatedIn, extraItems]);
 
   if (!data) return <p className="text-gray-500 p-4">Carregando pedidos...</p>;
 
@@ -311,6 +315,47 @@ function OrdersView({ quotationId, token, onBack }) {
     return item.alt_brand || null;
   }
 
+  function getAddableProducts(supplierName, unitName) {
+    const existing = new Set();
+    for (const o of orders) {
+      for (const item of o.items) {
+        if (effSupplierName(o.unit_name, item) === supplierName && o.unit_name === unitName) existing.add(String(item.product_id));
+      }
+    }
+    for (const extra of Object.values(extraItems)) {
+      if (extra.supplierName === supplierName && extra.unitName === unitName) existing.add(String(extra.productId));
+    }
+    return Object.entries(supplierOptions).flatMap(([pid, opts]) => {
+      if (existing.has(pid)) return [];
+      const opt = opts.find((o) => o.supplier_name === supplierName);
+      if (!opt) return [];
+      let name = '', purchaseUnit = '', priceUnit = '', multiplier = 1;
+      for (const o of orders) {
+        const found = o.items.find((i) => String(i.product_id) === pid);
+        if (found) { name = found.name; purchaseUnit = found.purchase_unit; priceUnit = found.price_unit; multiplier = found.multiplier; break; }
+      }
+      if (!name) return [];
+      return [{ productId: Number(pid), name, purchaseUnit, priceUnit, multiplier, unitPrice: opt.unit_price }];
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function addExtraItem(supplierName, unitName) {
+    if (!addForm.productId || !addForm.qty || Number(addForm.qty) <= 0) return;
+    const product = getAddableProducts(supplierName, unitName).find((p) => String(p.productId) === String(addForm.productId));
+    if (!product) return;
+    const key = `${supplierName}|${unitName}|${addForm.productId}`;
+    setExtraItems((prev) => ({
+      ...prev,
+      [key]: { supplierName, unitName, productId: product.productId, name: product.name, purchaseUnit: product.purchaseUnit, priceUnit: product.priceUnit, unitPrice: product.unitPrice, multiplier: product.multiplier, qty: Number(addForm.qty) },
+    }));
+    setAddingItem(null);
+    setAddForm({ productId: '', qty: '' });
+  }
+
+  function removeExtraItem(key) {
+    setExtraItems((prev) => { const n = { ...prev }; delete n[key]; return n; });
+  }
+
   function buildSupplierMap() {
     const map = {};
     for (const order of orders) {
@@ -333,6 +378,19 @@ function OrdersView({ quotationId, token, onBack }) {
       if (!map[supplierName][toUnit]) map[supplierName][toUnit] = [];
       if (!map[supplierName][toUnit].some((i) => String(i.product_id) === String(productId))) {
         map[supplierName][toUnit].push({ ...sourceItem, _crossCityFrom: fromUnit });
+      }
+    }
+    // Manually added extra items
+    for (const [key, extra] of Object.entries(extraItems)) {
+      const { supplierName, unitName } = extra;
+      if (!map[supplierName]) map[supplierName] = {};
+      if (!map[supplierName][unitName]) map[supplierName][unitName] = [];
+      if (!map[supplierName][unitName].some((i) => i._extraKey === key)) {
+        map[supplierName][unitName].push({
+          product_id: extra.productId, name: extra.name, purchase_unit: extra.purchaseUnit,
+          price_unit: extra.priceUnit, qty_to_buy: extra.qty, unit_price: extra.unitPrice,
+          supplier_name: supplierName, multiplier: extra.multiplier, _isExtra: true, _extraKey: key,
+        });
       }
     }
     return map;
@@ -652,8 +710,11 @@ function OrdersView({ quotationId, token, onBack }) {
                         ) : (
                           <div className="divide-y">
                             {items.map((item) => (
-                              <div key={item.product_id} className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                                <div className="text-sm text-gray-800">{item.name}</div>
+                              <div key={item._isExtra ? `x${item.product_id}` : item.product_id} className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-between gap-1">
+                                  <div className="text-sm text-gray-800 flex-1">{item.name}</div>
+                                  {item._isExtra && <button onClick={() => removeExtraItem(item._extraKey)} className="text-xs text-red-400 hover:text-red-600 shrink-0" title="Remover">✕</button>}
+                                </div>
                                 <div className="flex items-center justify-between mt-1 gap-2">
                                   <div className="flex items-center gap-1">
                                     <input
@@ -674,16 +735,16 @@ function OrdersView({ quotationId, token, onBack }) {
                                     </div>
                                   )}
                                 </div>
-                                {renderSupplierPicker(unitName, item)}
-                                {renderSecondPriceBadge(unitName, item)}
-                                {renderAltBrandBadge(unitName, item)}
+                                {!item._isExtra && renderSupplierPicker(unitName, item)}
+                                {!item._isExtra && renderSecondPriceBadge(unitName, item)}
+                                {!item._isExtra && renderAltBrandBadge(unitName, item)}
                                 {/* Cross-city badges */}
-                                {item._crossCityFrom && (
+                                {!item._isExtra && item._crossCityFrom && (
                                   <div className="mt-1 inline-flex items-center gap-1 text-[11px] bg-teal-50 border border-teal-200 text-teal-800 px-2 py-0.5 rounded-full font-medium">
                                     🚗 Levar para {item._crossCityFrom}
                                   </div>
                                 )}
-                                {crossCityItems[item.product_id]?.fromUnit === unitName && (
+                                {!item._isExtra && crossCityItems[item.product_id]?.fromUnit === unitName && (
                                   <div className="mt-1 flex items-center gap-2 flex-wrap">
                                     <span className="inline-flex items-center gap-1 text-[11px] bg-teal-50 border border-teal-200 text-teal-700 px-2 py-0.5 rounded-full font-medium">
                                       🚗 Vai buscar em {crossCityItems[item.product_id].toUnit} ({crossCityItems[item.product_id].supplierName})
@@ -697,7 +758,7 @@ function OrdersView({ quotationId, token, onBack }) {
                                   </div>
                                 )}
                                 {/* Consolidation controls */}
-                                {!item._crossCityFrom && (consolidatedIn[item.product_id] === unitName ? (
+                                {!item._isExtra && !item._crossCityFrom && (consolidatedIn[item.product_id] === unitName ? (
                                   <div className="mt-1 flex items-center gap-2">
                                     <span className="inline-flex items-center gap-1 text-[11px] bg-blue-50 border border-blue-300 text-blue-700 px-2 py-0.5 rounded-full font-medium">
                                       🔄 Compra consolidada
@@ -714,9 +775,26 @@ function OrdersView({ quotationId, token, onBack }) {
                                   </button>
                                 ) : null)}
                                 {/* Cross-city savings suggestion */}
-                                {renderCrossCitySuggestion(unitName, item)}
+                                {!item._isExtra && renderCrossCitySuggestion(unitName, item)}
                               </div>
                             ))}
+                          </div>
+                        )}
+                        {addingItem?.supplierName === supplierName && addingItem?.unitName === unitName ? (
+                          <div className="px-3 py-2 border-t flex gap-1 items-center flex-wrap">
+                            <select value={addForm.productId} onChange={(e) => setAddForm((f) => ({ ...f, productId: e.target.value }))} className="flex-1 min-w-0 text-xs border border-gray-300 rounded px-1 py-1">
+                              <option value="">Selecionar produto...</option>
+                              {getAddableProducts(supplierName, unitName).map((p) => (
+                                <option key={p.productId} value={p.productId}>{p.name} — {fmt(p.unitPrice)}/{p.priceUnit || p.purchaseUnit}</option>
+                              ))}
+                            </select>
+                            <input type="number" min="1" placeholder="Qtd" value={addForm.qty} onChange={(e) => setAddForm((f) => ({ ...f, qty: e.target.value }))} className="w-14 text-xs border border-gray-300 rounded px-1 py-1 text-center" />
+                            <button onClick={() => addExtraItem(supplierName, unitName)} disabled={!addForm.productId || !addForm.qty} className="text-xs bg-brand-red text-white rounded px-2 py-1 disabled:opacity-40">OK</button>
+                            <button onClick={() => setAddingItem(null)} className="text-xs text-gray-400 hover:text-gray-600">✕</button>
+                          </div>
+                        ) : (
+                          <div className="px-3 py-1 border-t">
+                            <button onClick={() => { setAddingItem({ supplierName, unitName }); setAddForm({ productId: '', qty: '' }); }} className="text-xs text-blue-400 hover:text-blue-600">+ produto</button>
                           </div>
                         )}
                         {sub > 0 && (
@@ -732,9 +810,10 @@ function OrdersView({ quotationId, token, onBack }) {
                 <div className="divide-y">
                   {Object.entries(unitMap).flatMap(([unitName, items]) =>
                     items.map((item) => (
-                      <div key={item.product_id} className="px-4 py-2 text-sm" onClick={(e) => e.stopPropagation()}>
+                      <div key={item._isExtra ? `x${item.product_id}` : item.product_id} className="px-4 py-2 text-sm" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-3">
                           <span className="flex-1 text-gray-800">{item.name}</span>
+                          {item._isExtra && <button onClick={() => removeExtraItem(item._extraKey)} className="text-xs text-red-400 hover:text-red-600 ml-1" title="Remover">✕</button>}
                           <div className="flex items-center gap-1">
                             <input
                               type="number"
@@ -752,14 +831,34 @@ function OrdersView({ quotationId, token, onBack }) {
                             </>
                           )}
                         </div>
-                        {renderSupplierPicker(unitName, item)}
-                        {renderSecondPriceBadge(unitName, item)}
-                        {renderAltBrandBadge(unitName, item)}
+                        {!item._isExtra && renderSupplierPicker(unitName, item)}
+                        {!item._isExtra && renderSecondPriceBadge(unitName, item)}
+                        {!item._isExtra && renderAltBrandBadge(unitName, item)}
                       </div>
                     ))
                   )}
                 </div>
               )}
+              {unitNames.length === 1 && (() => {
+                const un = unitNames[0];
+                return addingItem?.supplierName === supplierName && addingItem?.unitName === un ? (
+                  <div className="px-4 py-2 border-t flex gap-1 items-center flex-wrap">
+                    <select value={addForm.productId} onChange={(e) => setAddForm((f) => ({ ...f, productId: e.target.value }))} className="flex-1 min-w-0 text-xs border border-gray-300 rounded px-1 py-1">
+                      <option value="">Selecionar produto...</option>
+                      {getAddableProducts(supplierName, un).map((p) => (
+                        <option key={p.productId} value={p.productId}>{p.name} — {fmt(p.unitPrice)}/{p.priceUnit || p.purchaseUnit}</option>
+                      ))}
+                    </select>
+                    <input type="number" min="1" placeholder="Qtd" value={addForm.qty} onChange={(e) => setAddForm((f) => ({ ...f, qty: e.target.value }))} className="w-14 text-xs border border-gray-300 rounded px-1 py-1 text-center" />
+                    <button onClick={() => addExtraItem(supplierName, un)} disabled={!addForm.productId || !addForm.qty} className="text-xs bg-brand-red text-white rounded px-2 py-1 disabled:opacity-40">OK</button>
+                    <button onClick={() => setAddingItem(null)} className="text-xs text-gray-400 hover:text-gray-600">✕</button>
+                  </div>
+                ) : (
+                  <div className="px-4 py-1 border-t">
+                    <button onClick={() => { setAddingItem({ supplierName, unitName: un }); setAddForm({ productId: '', qty: '' }); }} className="text-xs text-blue-400 hover:text-blue-600">+ produto</button>
+                  </div>
+                );
+              })()}
 
               {grandTotal > 0 && (
                 <div className="px-4 py-2 border-t text-right text-sm font-bold text-brand-red">
