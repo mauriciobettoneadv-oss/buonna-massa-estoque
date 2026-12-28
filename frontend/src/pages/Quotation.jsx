@@ -901,6 +901,10 @@ function ComparisonTab({ data }) {
   }
 
   const unitNames = data.counts.map((c) => c.unit_name);
+  // Only show suppliers who quoted at least one product
+  const activeSuppliers = suppliers.filter((s) =>
+    products.some((p) => (priceMap[s.id]?.[p.product_id] || 0) > 0)
+  );
 
   return (
     <div className="bg-white rounded-b-lg shadow">
@@ -910,7 +914,7 @@ function ComparisonTab({ data }) {
       <table className="text-xs w-full border-collapse">
         <thead>
           <tr className="bg-gray-50">
-            <th className="text-left px-2 py-2 border-b border-r font-medium text-gray-600 sticky left-0 bg-gray-50 z-10 min-w-[110px] max-w-[150px]">
+            <th className="text-left px-2 py-2 border-b border-r font-medium text-gray-600 sticky left-0 bg-gray-50 z-10 whitespace-nowrap">
               Produto
             </th>
             {unitNames.map((u) => (
@@ -918,7 +922,7 @@ function ComparisonTab({ data }) {
                 {u.split(' ')[0]}
               </th>
             ))}
-            {suppliers.map((s) => (
+            {activeSuppliers.map((s) => (
               <th key={s.id} className="px-1 py-2 border-b border-r font-medium text-gray-600 whitespace-nowrap text-center">
                 {s.name}
               </th>
@@ -928,7 +932,7 @@ function ComparisonTab({ data }) {
         <tbody>
           {products.map((p) => {
             // Show raw price (per price_unit, e.g. R$/kg) for fair comparison
-            const rowPrices = suppliers.map((s) => {
+            const rowPrices = activeSuppliers.map((s) => {
               const raw = priceMap[s.id]?.[p.product_id] || 0;
               return raw > 0 ? raw : null;
             });
@@ -940,7 +944,7 @@ function ComparisonTab({ data }) {
 
             return (
               <tr key={p.product_id} className="border-b hover:bg-gray-50/50">
-                <td className="px-2 py-1 border-r sticky left-0 bg-white z-10 font-medium text-gray-700">
+                <td className="px-2 py-1 border-r sticky left-0 bg-white z-10 font-medium text-gray-700 whitespace-nowrap">
                   {p.name}
                   {unitLabel && (
                     <span className="ml-1 text-gray-400 font-normal">/{unitLabel}</span>
@@ -955,7 +959,7 @@ function ComparisonTab({ data }) {
                     </td>
                   );
                 })}
-                {suppliers.map((s, idx) => {
+                {activeSuppliers.map((s, idx) => {
                   const displayPrice = rowPrices[idx];
                   const ratio = displayPrice !== null && range > 0
                     ? (displayPrice - minP) / range
